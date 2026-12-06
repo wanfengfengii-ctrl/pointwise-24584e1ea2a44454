@@ -7,6 +7,7 @@ from closing.issue import install_close_requests, request_close
 from closing.lookup import get_booklet_by_close_request, get_booklet_by_number
 from host.answers import install_answers, submit_answer
 from host.clarifications import install_accepted_clarifications
+from host.cuts import install_cuts, lookup_cut, place_publication, request_cut
 from host.handoff import deliver_answer, receive_clarification
 from host.queue import next_work
 from host.store import connect_host_store, host_transaction
@@ -30,6 +31,7 @@ def initialize_host_database(path):
         install_booklets(db)
         install_close_requests(db)
         install_cursors(db)
+        install_cuts(db)
 
 
 class HostRequestHandler(JsonRequestHandler):
@@ -40,8 +42,20 @@ class HostRequestHandler(JsonRequestHandler):
     def dispatch(self, path, data):
         with closing(connect_host_store(self.server.database)) as db:
             if path == '/open':
+                intake_cut = data.get('intake_cut', False)
+                if type(intake_cut) is not bool:
+                    raise ApiError(400, 'invalid_intake_cut')
                 return open_session(db, text(data, 'request_id'), text(data, 'title'),
-                                    text(data, 'source_language'), text(data, 'target_language'))
+                                    text(data, 'source_language'), text(data, 'target_language'),
+                                    intake_cut)
+            if path == '/intake-cut':
+                return request_cut(db, text(data, 'session_id'), text(data, 'request_id'),
+                                   self.publications_for)
+            if path == '/intake-cut/lookup':
+                return lookup_cut(db, text(data, 'session_id'), text(data, 'request_id'))
+            if path == '/internal/placement':
+                return place_publication(db, text(data, 'session_id'), text(data, 'question_id'),
+                                         text(data, 'publication_id'))
             if path == '/booklet':
                 if ('booklet_number' in data) == ('request_id' in data):
                     raise ApiError(400, 'expected_one_booklet_key')

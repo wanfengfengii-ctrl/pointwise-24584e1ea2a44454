@@ -5,9 +5,9 @@ from http.server import ThreadingHTTPServer
 from translation.clarifications import get_clarification, install_clarifications, request_clarification
 from translation.inbox import install_inbox, receive_answer
 from translation.publication import (find_publication, install_publications, list_publications,
-                                     list_ready_publications, publish_answer)
+                                     list_ready_publications, publish_answer, publication_dict)
 from translation.store import connect_translation_store, translation_transaction
-from wire import ApiError, JsonRequestHandler, attempt_delivery, payload, post, text
+from wire import ApiError, JsonRequestHandler, Pending, attempt_delivery, payload, post, text
 
 
 def initialize_translation_database(path):
@@ -22,6 +22,17 @@ def _send_clarification(peer, clarification):
 
 
 class TranslationRequestHandler(JsonRequestHandler):
+    def placement_for(self, session_id, question_id, publication_id):
+        try:
+            return post(self.server.peer, '/internal/placement',
+                        {'session_id': session_id, 'question_id': question_id,
+                         'publication_id': publication_id})
+        except ApiError as exc:
+            if exc.status == 503:
+                # The host desk cannot say where this publication stands right now.
+                return {'status': 'pending'}
+            raise
+
     def dispatch(self, path, data):
         with closing(connect_translation_store(self.server.database)) as db:
             if path == '/internal/answers':
@@ -30,12 +41,13 @@ class TranslationRequestHandler(JsonRequestHandler):
             if path == '/ready':
                 return {'items': list_ready_publications(db, session_id)}
             if path == '/internal/publications':
-                return {'publications': [payload(row) for row in list_publications(db, session_id)]}
+                return {'publications': [publication_dict(row) for row in list_publications(db, session_id)]}
             if path not in ('/clarification', '/publish', '/delivery/clarification', '/internal/publication'):
                 raise ApiError(404, 'unknown_route')
             question_id = text(data, 'question_id')
             if path == '/internal/publication':
-                return {'publication': payload(find_publication(db, session_id, question_id))}
+                found = find_publication(db, session_id, question_id)
+                return {'publication': publication_dict(found) if found is not None else None}
             if path == '/delivery/clarification':
                 item = get_clarification(db, session_id, question_id)
                 if item is None:
@@ -44,8 +56,9 @@ class TranslationRequestHandler(JsonRequestHandler):
             request_id = text(data, 'request_id')
             answer_id = text(data, 'answer_id')
             if path == '/publish':
-                return payload(publish_answer(db, session_id, question_id, answer_id,
-                                              request_id, text(data, 'translation')))
+                return publication_dict(publish_answer(db, session_id, question_id, answer_id,
+                                                        request_id, text(data, 'translation'),
+                                                        self.placement_for))
             receipt = request_clarification(db, session_id, question_id, answer_id, request_id,
                                             text(data, 'text'), find_publication)
             _send_clarification(self.server.peer, receipt.clarification)

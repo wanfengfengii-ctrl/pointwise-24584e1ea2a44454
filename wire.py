@@ -13,6 +13,13 @@ class ApiError(Exception):
         self.code = code
 
 
+class Pending(Exception):
+    """A definite request whose outcome cannot be settled yet; HTTP 202."""
+    def __init__(self, value):
+        super().__init__('pending')
+        self.value = value
+
+
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
 
@@ -94,6 +101,8 @@ class JsonRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ApiError(400, 'expected_object')
             result = self.dispatch(self.path, body)
+        except Pending as exc:
+            self.respond(202, exc.value)
         except ApiError as exc:
             self.respond(exc.status, {'error': exc.code})
         else:

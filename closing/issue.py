@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from closing.booklet import Booklet, assemble_booklet, load_booklet, load_session_booklet, store_booklet
 from closing.reconcile import reconcile_session
+from host.cuts import get_cut
 from host.store import host_transaction
 from intake.questions import list_accepted_questions
 from intake.session import close_intake, get_session
@@ -42,6 +43,9 @@ def request_close(db, session_id, request_id, publications_for):
         session = get_session(db, session_id)
         if old is None:
             db.execute('INSERT INTO close_requests VALUES (?, ?, NULL)', (request_id, session_id))
+        if session.intake_cut and get_cut(db, session_id) is None:
+            # The cut-point itself closes intake; closing early only waits.
+            return CloseResult('pending', None)
         close_intake(db, session_id)
         existing = load_session_booklet(db, session_id)
         if existing is not None:

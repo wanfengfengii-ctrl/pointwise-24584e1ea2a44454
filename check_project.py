@@ -5,6 +5,10 @@ import unittest
 
 def main():
     suite = unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+    # The public HTTP scenarios live at the repository root; include both the
+    # ordinary reference flow and the intake-cut business scenes.
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromNames(
+        ['cut_scenarios.V1Probe', 'cut_scenarios.CutScenarios']))
     if suite.countTestCases():
         result = unittest.TextTestRunner(verbosity=2).run(suite)
     else:

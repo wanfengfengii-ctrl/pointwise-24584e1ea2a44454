@@ -15,6 +15,7 @@ class ReceivedAnswer:
     text: str
     source_language: str
     target_language: str
+    intake_cut: bool = False
 
 
 def install_inbox(db):
@@ -24,6 +25,10 @@ def install_inbox(db):
         clarification_id TEXT, text TEXT NOT NULL, source_language TEXT NOT NULL,
         target_language TEXT NOT NULL, UNIQUE (session_id, question_id, turn)
     )''')
+    columns = {row[1] for row in db.execute('PRAGMA table_info(received_answers)')}
+    if 'intake_cut' not in columns:
+        db.execute('ALTER TABLE received_answers ADD COLUMN intake_cut '
+                   'INTEGER NOT NULL DEFAULT 0 CHECK (intake_cut IN (0, 1))')
 
 
 def get_received_answer(db, answer_id):
@@ -43,7 +48,11 @@ def _parse_delivery(data):
         'source_language', 'target_language')}
     turn = answer_turn(data)
     clarification_id = text(data, 'clarification_id') if turn == 2 else data.get('clarification_id')
-    answer = ReceivedAnswer(**fields, turn=turn, clarification_id=clarification_id)
+    intake_cut = data.get('intake_cut', False)
+    if type(intake_cut) is not bool:
+        raise ApiError(400, 'invalid_intake_cut')
+    answer = ReceivedAnswer(**fields, turn=turn, clarification_id=clarification_id,
+                            intake_cut=intake_cut)
     if (answer.answer_id != f'{answer.question_id}/A{turn}'
             or not answer.question_id.startswith(answer.session_id + '/Q')
             or (turn == 1 and clarification_id is not None)
@@ -69,6 +78,8 @@ def receive_answer(db, data, clarification_for):
                     or (original.session_id, original.question, original.source_language, original.target_language)
                     != (answer.session_id, answer.question, answer.source_language, answer.target_language)):
                 raise ApiError(409, 'wrong_source')
-        db.execute('INSERT INTO received_answers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        db.execute('''INSERT INTO received_answers (session_id, question_id, question, answer_id,
+            turn, clarification_id, text, source_language, target_language, intake_cut)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                    tuple(getattr(answer, field) for field in ReceivedAnswer.__dataclass_fields__))
         return answer

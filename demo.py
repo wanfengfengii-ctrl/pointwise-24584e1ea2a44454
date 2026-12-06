@@ -69,6 +69,54 @@ def main():
             'oracle': '资料先刊所以排第一。读者已确认资料，只接读签到题的西厅续答。'
         }))
         print(json.dumps(fixed, ensure_ascii=False, indent=2))
+        cut_demo(host_url, translation_url, sample)
+
+
+def cut_demo(host_url, translation_url, sample):
+    """Show the intake-cut handover: P1 before the cut, a question left owing, P2 after."""
+    sign_in, handouts = sample['questions']
+    source, target = sample['language_pair']
+    opened = post(host_url, '/open', {'request_id': 'cut-talk', 'title': sample['title'],
+                                     'source_language': source, 'target_language': target,
+                                     'intake_cut': True})
+    session = {'session_id': opened['session']['session_id']}
+    sign = post(host_url, '/ask', {**session, 'request_id': 'cut-ask-1',
+                                   'question': sign_in['question']})['question']
+    signed = post(host_url, '/answer', {**session, 'question_id': sign['question_id'], 'turn': 1,
+                                        'request_id': 'cut-answer-1', 'text': sign_in['answer']})['answer']
+    first = post(translation_url, '/publish', {**session, 'question_id': sign['question_id'],
+                                               'answer_id': signed['answer_id'],
+                                               'request_id': 'cut-publish-1',
+                                               'translation': sign_in['translation']})
+    close = {**session, 'request_id': 'cut-close'}
+    early = post(host_url, '/close', close)
+    assert early == {'status': 'pending', 'booklet': None}
+    hand = post(host_url, '/ask', {**session, 'request_id': 'cut-ask-2',
+                                   'question': handouts['question']})['question']
+    cut = post(host_url, '/intake-cut', {**session, 'request_id': 'cut-handover'})
+    assert cut['status'] == 'issued'
+    assured = post(host_url, '/answer', {**session, 'question_id': hand['question_id'], 'turn': 1,
+                                          'request_id': 'cut-answer-2', 'text': handouts['answer']})['answer']
+    second = post(translation_url, '/publish', {**session, 'question_id': hand['question_id'],
+                                                'answer_id': assured['answer_id'],
+                                                'request_id': 'cut-publish-2',
+                                                'translation': handouts['translation']})
+    final = post(host_url, '/close', close)
+    print('POINTWISE_SCENARIO ' + encode({
+        'case_id': 'intake_cut.handover', 'input': {'opened': opened['session'],
+                                                    'first_publication': first,
+                                                    'handover': cut},
+        'expected': {'rows': [(sign['question_id'], first['publication_id']),
+                              (hand['question_id'], None)]},
+        'actual': {'rows': [(row['question_id'], row['publication_id']) for row in cut['items']],
+                   'supplement_cut_id': second.get('cut_id'),
+                   'booklet_publication_ids': [item['publication_id']
+                                               for item in final['booklet']['entries']]},
+        'downstream_expected': 'fixed cut list, second publication linked to the cut',
+        'downstream_actual': 'cut list fixed; P2 carries cut_id; booklet holds P1 and P2',
+        'code_paths': ['host/cuts.py', 'translation/publication.py', 'closing/issue.py'],
+        'oracle': '签到题截点前已刊 P1；资料题截点欠刊；P2 首执带同一截点号；正式册含 P1 与 P2。'
+    }))
 
 
 if __name__ == '__main__':

@@ -12,7 +12,7 @@ def make_answer_delivery(db, session_id, answer_id):
         raise ApiError(404, 'unknown_answer')
     question = get_question(db, session_id, answer.question_id)
     session = get_session(db, session_id)
-    return {**payload(answer), 'question': question.question,
+    return {**payload(answer), 'question': question.question, 'intake_cut': session.intake_cut,
             'source_language': session.source_language, 'target_language': session.target_language}
 
 

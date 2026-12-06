@@ -26,13 +26,15 @@ python3 -B -m translation.service --database translation.sqlite --port 8091 --pe
 
 | 服务 | 路径 | 输入字段 | 结果 |
 |---|---|---|---|
-| 主持 | `/open` | `request_id`, `title`, `source_language`, `target_language` | `session` 和 `receipt_id`。语言对须不同。重领取回初次开放的首执。 |
+| 主持 | `/open` | `request_id`, `title`, `source_language`, `target_language`，可选 `intake_cut` | `session` 和 `receipt_id`。语言对须不同。重领取回初次开放的首执。`intake_cut` 取 `true` 时选用截点交班。 |
 | 主持 | `/ask` | `session_id`, `request_id`, `question` | `question` 内含题号及 `accepted_seq`，另有 `receipt_id`。 |
 | 主持 | `/next` | `session_id` | `item` 为当前按受理序最早的可答题，或 `null`。领问为查看，可并行查看。 |
 | 主持 | `/answer` | `session_id`, `question_id`, `turn`, `request_id`, `text` | `answer` 和 `receipt_id`。`turn` 为 1 或 2，分别对应原答和已受理澄清的续答。 |
 | 译席 | `/ready` | `session_id` | `items` 为译席当前可刊的题、实际答复号和任次，可为空。 |
 | 译席 | `/clarification` | `session_id`, `question_id`, `answer_id`, `request_id`, `text` | 当前实收原答的正式 `clarification` 和 `receipt_id`。 |
-| 译席 | `/publish` | `session_id`, `question_id`, `answer_id`, `request_id`, `translation` | 正式条目，含 `publish_seq`、`publication_id`、`entry` 和 `receipt_id`。 |
+| 译席 | `/publish` | `session_id`, `question_id`, `answer_id`, `request_id`, `translation` | 正式条目，含 `publish_seq`、`publication_id`、`entry` 和 `receipt_id`。试用场截点后的首次刊出另带 `cut_id`。 |
+| 主持 | `/intake-cut` | `session_id`, `request_id` | 已固定时返回交班清单；尚不能核清时返回 HTTP 202 `status: pending`。 |
+| 主持 | `/intake-cut/lookup` | `session_id`, `request_id` | 查原办理号当前状态，已固定时返回同一清单，待核时 HTTP 202。查询不推进办理。 |
 | 主持 | `/feed` | `session_id`, `reader_id`，可选 `confirm` | `position` 和确认位置之后的 `entries`。`confirm` 填本场实际的 `publication_id`。 |
 | 主持 | `/article` | `session_id`, `question_id` | 该题正式条目。未刊题返回 `not_published`。 |
 | 主持 | `/close` | `session_id`, `request_id` | `pending` 或 `issued`，后者带 `booklet`。 |
@@ -42,7 +44,9 @@ python3 -B -m translation.service --database translation.sqlite --port 8091 --pe
 
 成功答复和澄清在本地提交后尝试投递。收不到对端确认时，可重投原件或同号同参重试原操作。接收方独立提交，同一原件重复投递保留原实收。合法续答先由主持席接纳澄清，再由译席按该澄清核对续答。已经成功的请求异参返回 HTTP 409 `request_conflict`。同一份成功答复、澄清或刊出只占一个业务任次。新请求的业务拒绝不占成功首执，可在补足前提后续办。
 
-`unknown_session`、`unknown_question`、`unknown_answer` 等不存在的来源返回 HTTP 404。`intake_closed`、`wrong_source`、`no_accepted_clarification`、`awaiting_reply`、`already_answered`、`already_clarified`、`already_published` 和 `invalid_confirmation` 返回 HTTP 409。JSON 形状及非法字段返回 HTTP 400。读流查询遇到对端不可达返回 HTTP 503，位置保持原样。散场遇到对端暂不可达且有待核对原题时保留待结。
+`unknown_session`、`unknown_question`、`unknown_answer` 等不存在的来源返回 HTTP 404。`intake_closed`、`wrong_source`、`no_accepted_clarification`、`awaiting_reply`、`already_answered`、`already_clarified`、`already_published`、`invalid_confirmation`、`cut_not_enabled`、`cut_conflict` 返回 HTTP 409。JSON 形状及非法字段返回 HTTP 400。读流查询遇到对端不可达返回 HTTP 503，位置保持原样。散场遇到对端暂不可达且有待核对原题时保留待结。
+
+截点交班的办理字段与现场规则见 `INTAKE_CUT.md`：`/intake-cut` 在核清前返回 HTTP 202 且不占成功号，`/intake-cut/lookup` 只读；截点同时截止收问、固定清单并按受理序列出当时全部原问，已刊附原刊出号，其余欠刊。试用场的截点后首次刊出首执带同一 `cut_id`，截点前原首执保持原样。普通场申请截点返回 409。
 
 ## 正常现场剧本
 
